@@ -45,3 +45,56 @@ class Database:
         with self.connect() as db, db.cursor(dictionary=True) as cursor:
             cursor.execute(sql, params)
             return cursor.fetchall()
+
+# Таблицы создаются после тех справочников, на которые они ссылаются.
+SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS user_roles (
+        role_name VARCHAR(32) PRIMARY KEY,
+        description VARCHAR(120) NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""",
+    """CREATE TABLE IF NOT EXISTS wind_directions (
+        code VARCHAR(16) PRIMARY KEY,
+        full_name VARCHAR(40) NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""",
+    """INSERT IGNORE INTO user_roles (role_name, description) VALUES
+        ('Пользователь', 'Просмотр погоды'),
+        ('Оператор', 'Ведение городов и наблюдений'),
+        ('Администратор', 'Полный доступ и управление пользователями')""",
+    """INSERT IGNORE INTO wind_directions (code, full_name) VALUES
+        ('С', 'Северный'), ('СВ', 'Северо-восточный'),
+        ('В', 'Восточный'), ('ЮВ', 'Юго-восточный'),
+        ('Ю', 'Южный'), ('ЮЗ', 'Юго-западный'),
+        ('З', 'Западный'), ('СЗ', 'Северо-западный'),
+        ('Штиль', 'Штиль')""",
+    """CREATE TABLE IF NOT EXISTS users (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        login VARCHAR(64) NOT NULL UNIQUE,
+        role VARCHAR(32) NOT NULL,
+        active BOOLEAN NOT NULL DEFAULT TRUE,
+        FOREIGN KEY (role) REFERENCES user_roles(role_name)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""",
+    """CREATE TABLE IF NOT EXISTS user_passwords (
+        user_id INT PRIMARY KEY,
+        password_text VARCHAR(256) NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""",
+    """CREATE TABLE IF NOT EXISTS cities (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        name VARCHAR(100) NOT NULL UNIQUE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""",
+    """CREATE TABLE IF NOT EXISTS weather_observations (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        city_id INT NOT NULL,
+        created_by INT NULL DEFAULT NULL,
+        observed_at DATETIME NOT NULL,
+        temperature DECIMAL(5,2) NOT NULL CHECK (temperature BETWEEN -100 AND 70),
+        humidity DECIMAL(5,2) NOT NULL CHECK (humidity BETWEEN 0 AND 100),
+        pressure DECIMAL(6,2) NOT NULL CHECK (pressure BETWEEN 1 AND 1000),
+        wind_speed DECIMAL(5,2) NOT NULL CHECK (wind_speed BETWEEN 0 AND 150),
+        wind_direction VARCHAR(16) NOT NULL,
+        INDEX city_time (city_id, observed_at),
+        FOREIGN KEY (city_id) REFERENCES cities(id),
+        CONSTRAINT fk_obs_creator FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+        FOREIGN KEY (wind_direction) REFERENCES wind_directions(code)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci""",
+)
