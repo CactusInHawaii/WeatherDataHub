@@ -46,6 +46,68 @@ class Database:
             cursor.execute(sql, params)
             return cursor.fetchall()
 
+    # LIMIT 0 проверяет структуру без загрузки строк.
+    def check(self):
+        with self.connect() as db, db.cursor(dictionary=True, buffered=True) as cursor:
+            for table in ("users", "cities", "weather_observations"):
+                cursor.execute(f"SELECT id FROM {table} LIMIT 0")
+            cursor.execute("SELECT created_by FROM weather_observations LIMIT 0")
+
+            cursor.execute("SELECT user_id, password_text FROM user_passwords LIMIT 0")
+            cursor.execute("SELECT role_name FROM user_roles LIMIT 0")
+            cursor.execute("SELECT code FROM wind_directions LIMIT 0")
+
+    # Только для новой базы. Создаём таблицы и первого администратора.
+    def initialize(self, login, password):
+        login = required(login, "Логин", 64)
+        if not 1 <= len(password) <= 256:
+            raise ValidationError("Укажите пароль администратора от 1 до 256 символов.")
+        lock_name = "weather-bootstrap:" + self.settings["database"].lower()[:40]
+        with self.connect() as db, db.cursor(dictionary=True, buffered=True) as cursor:
+            cursor.execute("SELECT GET_LOCK(%s, 5) AS acquired", (lock_name,))
+            if cursor.fetchone()["acquired"] != 1:
+                raise ValidationError("База уже настраивается. Повторите попытку.")
+            # Именованная блокировка автоматически снимается после закрытия соединения.
+            cursor.execute("SELECT COUNT(*) AS n FROM information_schema.tables "
+                           "WHERE table_schema = DATABASE() AND table_name = 'users'")
+            if cursor.fetchone()["n"]:
+                cursor.execute("SELECT id FROM users LIMIT 1")
+                if cursor.fetchone():
+                    raise ValidationError("Используйте подключение к готовой базе или новую пустую базу.")
+            for statement in SCHEMA:
+                cursor.execute(statement)
+            cursor.execute("SELECT created_by FROM weather_observations LIMIT 0")
+            cursor.execute(
+                "INSERT INTO users (login, role) VALUES (%s, %s)",
+                (login, ADMIN),
+            )
+            self.add_password(cursor, password)
+            db.commit()
+
+    @staticmethod
+    def add_password(cursor, password):
+        # lastrowid – номер только что созданного пользователя.
+        cursor.execute("INSERT INTO user_passwords VALUES (%s, %s)", (cursor.lastrowid, password))
+
+def database_error(exc):
+    return {
+        1044: "У пользователя MySQL нет доступа к этой базе.",
+        1045: "MySQL отклонила вход. Проверьте имя пользователя и пароль базы.",
+        1049: "База с указанным именем не найдена. Создайте её перед запуском.",
+        1054: "Проверьте структуру таблиц и наличие поля created_by.",
+        1062: "Запись с таким названием или логином уже существует.",
+        1142: "У пользователя MySQL не хватает прав для этой операции.",
+        1146: "Таблицы приложения не найдены. Выполните начальную настройку базы.",
+        1451: "У города есть наблюдения. Удалить его вместе с историей нельзя.",
+        1452: "Проверьте город, направление ветра и учётную запись автора.",
+        2002: "MySQL недоступна. Проверьте сервер и порт.",
+        2003: "MySQL недоступна. Проверьте сервер и порт.",
+        2005: "Имя сервера MySQL не найдено.",
+        2006: "Соединение с MySQL прервалось. Повторите запрос.",
+        2013: "Соединение с MySQL прервалось. Повторите запрос.",
+    }.get(exc.errno, f"Ошибка MySQL ({exc.errno}). Проверьте подключение и права пользователя базы.")
+
+
 # Таблицы создаются после тех справочников, на которые они ссылаются.
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS user_roles (
