@@ -89,6 +89,23 @@ class Database:
         # lastrowid – номер только что созданного пользователя.
         cursor.execute("INSERT INTO user_passwords VALUES (%s, %s)", (cursor.lastrowid, password))
 
+    def login(self, login, password):
+        rows = self.query("SELECT id, login, role, active, password_text FROM users "
+                          "JOIN user_passwords ON user_id = id WHERE login = %s", (login.strip(),))
+        user = rows[0] if rows else None
+        if not user or not user["active"] or password != user["password_text"]:
+            raise ValidationError("Неверный логин или пароль либо учётная запись заблокирована.")
+        return user["id"], user["login"], user["role"]
+
+    # Проверяем роль в базе даже при открытом окне программы.
+    @staticmethod
+    def require_role(cursor, actor, roles, lock=False):
+        query = "SELECT role, active FROM users WHERE id = %s"
+        cursor.execute(query + (" FOR UPDATE" if lock else ""), (actor,))
+        user = cursor.fetchone()
+        if not user or not user["active"] or user["role"] not in roles:
+            raise ValidationError("У вашей учётной записи больше нет доступа к этой операции.")
+
 def database_error(exc):
     return {
         1044: "У пользователя MySQL нет доступа к этой базе.",
