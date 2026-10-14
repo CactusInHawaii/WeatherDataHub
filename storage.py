@@ -97,6 +97,9 @@ class Database:
             raise ValidationError("Неверный логин или пароль либо учётная запись заблокирована.")
         return user["id"], user["login"], user["role"]
 
+    def cities(self):
+        return self.query("SELECT id, name FROM cities ORDER BY name")
+
     # Проверяем роль в базе даже при открытом окне программы.
     @staticmethod
     def require_role(cursor, actor, roles, lock=False):
@@ -105,6 +108,16 @@ class Database:
         user = cursor.fetchone()
         if not user or not user["active"] or user["role"] not in roles:
             raise ValidationError("У вашей учётной записи больше нет доступа к этой операции.")
+
+    def save_city(self, actor, city_id, name):
+        name = required(name, "Название города")
+        with self.connect() as db, db.cursor(dictionary=True, buffered=True) as cursor:
+            self.require_role(cursor, actor, (OPERATOR, ADMIN), lock=True)
+            if city_id is None:
+                cursor.execute("INSERT INTO cities (name) VALUES (%s)", (name,))
+            else:
+                cursor.execute("UPDATE cities SET name=%s WHERE id=%s", (name, city_id))
+            db.commit()
 
 def database_error(exc):
     return {
