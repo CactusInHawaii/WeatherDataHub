@@ -46,6 +46,9 @@ class Database:
             cursor.execute(sql, params)
             return cursor.fetchall()
 
+    def current_date(self):
+        return self.query("SELECT NOW() AS dt")[0]["dt"].strftime(DATE_FORMAT)
+
     # LIMIT 0 проверяет структуру без загрузки строк.
     def check(self):
         with self.connect() as db, db.cursor(dictionary=True, buffered=True) as cursor:
@@ -99,6 +102,21 @@ class Database:
 
     def cities(self):
         return self.query("SELECT id, name FROM cities ORDER BY name")
+
+    def years(self):
+        rows = self.query("SELECT YEAR(CURDATE()) AS y UNION "
+                          "SELECT YEAR(observed_at) FROM weather_observations ORDER BY y DESC")
+        return [str(row["y"]) for row in rows]
+
+    def weather(self, city_id, month, year):
+        if month == 0:
+            return self.query("SELECT * FROM weather_observations WHERE city_id = %s "
+                              "AND observed_at >= CURDATE() - INTERVAL 29 DAY "
+                              "AND observed_at < CURDATE() + INTERVAL 1 DAY "
+                              "ORDER BY observed_at, id", (city_id,))
+        return self.query("SELECT * FROM weather_observations WHERE city_id = %s "
+                          "AND MONTH(observed_at) = %s AND YEAR(observed_at) = %s "
+                          "ORDER BY observed_at, id", (city_id, month, year))
 
     # Проверяем роль в базе даже при открытом окне программы.
     @staticmethod
