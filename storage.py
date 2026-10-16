@@ -31,6 +31,31 @@ def required(value, label, limit=100):
     return value
 
 
+def observation_values(city, date, temperature, humidity, pressure, speed, direction):
+    if not isinstance(city, int) or city < 1:
+        raise ValidationError("Выберите город из списка.")
+    observed_at = date.strip()
+    # Все четыре величины проверяем одинаково, меняются только границы.
+    measurements = []
+    for raw, label, low, high in (
+        (temperature, "Температура", -100, 70),
+        (humidity, "Влажность", 0, 100),
+        (pressure, "Давление", 1, 1000),
+        (speed, "Скорость ветра", 0, 150),
+    ):
+        try:
+            text = raw.strip()
+            number = float(text)
+            if not low <= number <= high or len(text.partition(".")[2]) > 2 or "e" in text.lower() or "_" in text:
+                raise ValueError
+        except ValueError as exc:
+            raise ValidationError(f"{label}: введите число от {low} до {high}, до двух знаков после запятой.") from exc
+        measurements.append(number)
+    if direction not in DIRECTIONS:
+        raise ValidationError("Выберите направление ветра из списка.")
+    return city, observed_at, *measurements, direction
+
+
 class Database:
     def __init__(self, settings):
         self.settings = settings
