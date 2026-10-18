@@ -152,6 +152,34 @@ class Database:
         if not user or not user["active"] or user["role"] not in roles:
             raise ValidationError("У вашей учётной записи больше нет доступа к этой операции.")
 
+    # Без номера записи выполняем INSERT, с номером – UPDATE.
+    def save_observation(self, actor, record_id, values):
+        values = observation_values(*values)
+        with self.connect() as db, db.cursor(dictionary=True, buffered=True) as cursor:
+            self.require_role(cursor, actor, (OPERATOR, ADMIN), lock=True)
+            # Проверяем дату по часам сервера и числу дней в месяце.
+            cursor.execute("SELECT STR_TO_DATE(%s, '%d.%m.%Y %H:%i') AS dt", (values[1],))
+            dt = cursor.fetchone()["dt"]
+            if not dt or dt.year < 1000 or dt.strftime(DATE_FORMAT) != values[1]:
+                raise ValidationError("Введите существующую дату в формате ДД.ММ.ГГГГ ЧЧ:ММ.")
+            cursor.execute("SELECT %s > NOW() AS future", (dt,))
+            if cursor.fetchone()["future"]:
+                raise ValidationError("Будущая дата недопустима.")
+            values = (values[0], dt, *values[2:])
+            if record_id is None:
+                cursor.execute(
+                    "INSERT INTO weather_observations "
+                    "(city_id, observed_at, temperature, humidity, pressure, wind_speed, wind_direction, created_by) "
+                    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)", (*values, actor),
+                )
+            else:
+                cursor.execute(
+                    "UPDATE weather_observations SET city_id=%s, observed_at=%s, temperature=%s, "
+                    "humidity=%s, pressure=%s, wind_speed=%s, wind_direction=%s WHERE id=%s",
+                    (*values, record_id),
+                )
+            db.commit()
+
     def save_city(self, actor, city_id, name):
         name = required(name, "Название города")
         with self.connect() as db, db.cursor(dictionary=True, buffered=True) as cursor:
