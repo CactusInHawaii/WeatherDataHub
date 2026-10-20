@@ -143,6 +143,12 @@ class Database:
                           "AND MONTH(observed_at) = %s AND YEAR(observed_at) = %s "
                           "ORDER BY observed_at, id", (city_id, month, year))
 
+    def users(self, actor):
+        with self.connect() as db, db.cursor(dictionary=True, buffered=True) as cursor:
+            self.require_role(cursor, actor, (ADMIN,))
+            cursor.execute("SELECT id, login, role, active FROM users ORDER BY login")
+            return cursor.fetchall()
+
     # Проверяем роль в базе даже при открытом окне программы.
     @staticmethod
     def require_role(cursor, actor, roles, lock=False):
@@ -189,6 +195,45 @@ class Database:
             else:
                 cursor.execute("UPDATE cities SET name=%s WHERE id=%s", (name, city_id))
             db.commit()
+
+    def save_user(self, actor, user_id, login, password, role, active=True):
+        login = required(login, "Логин", 64)
+        if role not in ROLES:
+            raise ValidationError("Выберите роль из списка.")
+        if (user_id is None and not password) or len(password) > 256:
+            raise ValidationError("Для новой учётной записи укажите пароль длиной от 1 до 256 символов.")
+        with self.connect() as db, db.cursor(dictionary=True, buffered=True) as cursor:
+            # Берём блокировки в одном порядке, чтобы параллельные изменения не сняли обоих администраторов.
+            cursor.execute("SELECT id, role, active FROM users FORCE INDEX (PRIMARY) ORDER BY id FOR UPDATE")
+            users = {record["id"]: record for record in cursor.fetchall()}
+            if actor not in users or not users[actor]["active"] or users[actor]["role"] != ADMIN:
+                raise ValidationError("У вашей учётной записи больше нет прав администратора.")
+            if user_id is None:
+                cursor.execute(
+                    "INSERT INTO users (login, role, active) VALUES (%s, %s, %s)",
+                    (login, role, active),
+                )
+                self.add_password(cursor, password)
+                db.commit()
+                return
+            target = users.get(user_id)
+            if target is None:
+                raise ValidationError("Учётная запись больше не существует.")
+            if actor == user_id and not active:
+                raise ValidationError("Нельзя заблокировать собственную учётную запись.")
+            if target["role"] == ADMIN and target["active"] and (role != ADMIN or not active):
+                if not any(user["id"] != user_id and user["role"] == ADMIN and user["active"] for user in users.values()):
+                    raise ValidationError("В системе должен остаться хотя бы один активный администратор.")
+            cursor.execute(
+                "UPDATE users SET login=%s, role=%s, active=%s WHERE id=%s",
+                (login, role, active, user_id),
+            )
+            # Пустое поле при редактировании сохраняет прежний пароль.
+            if password:
+                cursor.execute("UPDATE user_passwords SET password_text=%s WHERE user_id=%s",
+                               (password, user_id))
+            db.commit()
+
 
 def database_error(exc):
     return {
