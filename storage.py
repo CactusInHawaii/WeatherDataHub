@@ -196,6 +196,23 @@ class Database:
                 cursor.execute("UPDATE cities SET name=%s WHERE id=%s", (name, city_id))
             db.commit()
 
+    def delete_record(self, actor, tab, row):
+        roles = (ADMIN,) if tab == "Пользователи" else (OPERATOR, ADMIN)
+        with self.connect() as db, db.cursor(dictionary=True, buffered=True) as cursor:
+            self.require_role(cursor, actor, roles, lock=True)
+            if tab == "Пользователи":
+                if actor == row["id"]:
+                    raise ValidationError("Нельзя удалить свою учётную запись.")
+                cursor.execute("DELETE FROM users WHERE id=%s AND login=%s", (row["id"], row["login"]))
+            elif tab == "Города":
+                cursor.execute("DELETE FROM cities WHERE id=%s AND name=%s", (row["id"], row["name"]))
+            elif tab == "Погода":
+                cursor.execute("DELETE FROM weather_observations WHERE id=%s AND city_id=%s AND observed_at=%s",
+                               (row["id"], row["city_id"], row["observed_at"]))
+            if cursor.rowcount != 1:
+                raise ValidationError("Запись изменилась. Обновите список.")
+            db.commit()
+
     def save_user(self, actor, user_id, login, password, role, active=True):
         login = required(login, "Логин", 64)
         if role not in ROLES:
