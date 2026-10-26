@@ -152,6 +152,118 @@ class App(ct.CTk):
         self.remember(values)
         self.login()
 
+    def setup(self):
+        def create(name, password):
+            values = [i.get() for i in self.settings]
+            db = storage.Database(storage.settings(*values))
+            db.initialize(name, password)
+            self.db = db
+            self.remember(values)
+        self.dialog("Первый администратор", [("Логин", ""), ("Пароль", "")],
+                    create, self.login)
+
+    def login(self):
+        self.session = None
+        self.city = ""
+        self.period = None
+        box, _ = self.form("Вход в журнал погоды", [("Логин", ""),
+                            ("Пароль", "")], self.enter, "Войти")
+        button(box, "Изменить подключение", self.connection, True).pack(
+            fill="x", padx=22, pady=(0, 20))
+
+    def enter(self, name, password):
+        self.session = self.db.login(name, password)
+        self.clear()
+        _, name, role = self.session
+        # Набор вкладок зависит от роли вошедшего сотрудника.
+        tabs = ["Погода"]
+        if role in (storage.OPERATOR, storage.ADMIN):
+            tabs.append("Города")
+        if role == storage.ADMIN:
+            tabs.append("Пользователи")
+        bar = ct.CTkFrame(self, fg_color=NAVY, corner_radius=0)
+        bar.pack(fill="x")
+        self.tabs = ct.CTkSegmentedButton(bar, values=tabs, height=36,
+            selected_color=BLUE, command=self.open_tab)
+        self.tabs.pack(side="left", padx=18, pady=13)
+        self.tabs.set("Погода")
+        button(bar, "Выйти", self.login).pack(side="right", padx=18)
+        ct.CTkLabel(bar, text=f"{name}  ·  {role}", text_color="white").pack(
+            side="right")
+        # Белый фон остаётся на месте, пока под ним строится вкладка.
+        self.area = ct.CTkFrame(self, fg_color="transparent")
+        self.area.pack(fill="both", expand=True, padx=18, pady=16)
+        self.body = panel(self.area)
+        self.body.place(relwidth=1, relheight=1)
+        self.background = panel(self.area)
+        self.background.place(relwidth=1, relheight=1)
+        self.area.bind("<Configure>", self.on_resize)
+        if self.screen:
+            self.screen.tkraise()
+        self.open_tab("Погода")
+
+    def on_resize(self, event):
+        # При разворачивании ждём, пока таблица и график примут новый размер.
+        if self.state() == "zoomed":
+            self.background.tkraise()
+            self.body.update_idletasks()
+            self.body.tkraise()
+
+    def open_tab(self, tab):
+        self.background.tkraise()
+        self.background.update_idletasks()
+        self.tab = tab
+        self.rows = []
+        for child in self.body.winfo_children():
+            child.destroy()
+        line = ct.CTkFrame(self.body, fg_color="transparent")
+        line.pack(fill="x", padx=16, pady=14)
+        if tab == "Погода":
+            def menu(values, width, command):
+                item = ct.CTkOptionMenu(line, values=values, width=width, height=35,
+                    command=command, dynamic_resizing=False, fg_color=BLUE, button_color=NAVY)
+                item.pack(side="left", padx=(0, 6))
+                return item
+            self.selector = menu(["Нет городов"], 172, self.choose)
+            self.year = menu(["Год"], 94, self.change_period)
+            self.month = menu(["30 дней"] + MONTHS, 128, self.change_period)
+            columns = ["Дата и время", "°C", "Влажность, %",
+                       "мм рт. ст.", "Ветер, м/с", "Направление"]
+        elif tab == "Города":
+            columns = ["Название города"]
+        else:
+            columns = ["Логин", "Роль", "Статус"]
+        button(line, "Обновить", self.refresh, True).pack(side="left", padx=9)
+        if self.session[2] in (storage.ADMIN, storage.OPERATOR):
+            remove = button(line, "Удалить", lambda: self.guard(self.delete_selected))
+            remove.configure(fg_color="#AB3540", hover_color="#882633")
+            remove.pack(side="right", padx=(9, 0))
+            button(line, "Добавить", lambda: self.edit(False)).pack(side="right")
+            button(line, "Изменить", lambda: self.edit(True), True).pack(
+                side="right", padx=9)
+        if tab == "Погода":
+            self.canvas = ct.CTkCanvas(self.body, bg="white", height=160,
+                                    highlightthickness=0)
+            self.canvas.pack(side="bottom", fill="x", padx=16)
+            self.canvas.bind("<Configure>", self.chart)
+            ct.CTkLabel(self.body, text="Средняя температура по дням, °C",
+                        text_color=NAVY, font=("Segoe UI", 15, "bold")).pack(
+                            side="bottom", anchor="w", padx=18, pady=(10, 0))
+        else:
+            self.status = ct.CTkLabel(self.body, text="", text_color=NAVY)
+            self.status.pack(side="bottom", anchor="w", padx=18, pady=6)
+        # Все строки помещаем в одну прокручиваемую область.
+        self.table = ct.CTkScrollableFrame(self.body, fg_color="white")
+        self.table.pack(fill="both", expand=True, padx=16)
+        # Заголовки создаём один раз при открытии вкладки.
+        for col, name in enumerate(columns):
+            self.table.grid_columnconfigure(col, weight=1)
+            ct.CTkLabel(self.table, text=name, fg_color="#E2EFF0",
+                        text_color=NAVY).grid(row=0, column=col, sticky="ew")
+        self.refresh()
+        self.body.update_idletasks()
+        self.body.tkraise()
+
     def dialog(self, heading, specs, save, after):
         win = ct.CTkToplevel(self)
         win.title(heading)
