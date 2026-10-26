@@ -5,6 +5,21 @@ import customtkinter as ct  # Окна, кнопки, таблица и граф
 import storage  # Наш файл с проверками и запросами к базе.
 
 
+# Файл лежит рядом с main.py или собранным EXE.
+ENV = Path(sys.argv[0]).resolve().with_name(".env")
+KEYS = ("DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD")
+
+
+def read_connection():
+    defaults = ("127.0.0.1", "13306", "weather_mvp", "root", "")
+    data = {}
+    if ENV.is_file():
+        for line in ENV.read_text(encoding="utf-8-sig").splitlines():
+            key, _, value = line.partition("=")
+            data[key] = value
+    return [data.get(key, default) for key, default in zip(KEYS, defaults)]
+
+
 MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
           "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
 
@@ -109,6 +124,33 @@ class App(ct.CTk):
         button(box, caption, run).pack(fill="x", padx=22, pady=(15, 8))
         self.bind("<Return>", lambda e: run())
         return box, inputs
+
+    def connection(self):
+        self.session = None
+        labels = ("Сервер", "Порт", "База данных", "Пользователь БД", "Пароль БД")
+        try:
+            specs = list(zip(labels, read_connection()))
+        except (OSError, UnicodeError):
+            self.notice("Не удалось прочитать .env. Введите параметры вручную.")
+            specs = [(label, "") for label in labels]
+        box, self.settings = self.form("Подключение к XAMPP", specs,
+                                       self.connect, "Подключиться")
+        button(box, "Настроить новую базу", self.setup, True).pack(
+            fill="x", padx=22, pady=(0, 20))
+
+    def remember(self, values):
+        # Сохраняем только подключение к MariaDB после успешной проверки.
+        text = "".join(f"{key}={value}\n" for key, value in zip(KEYS, values))
+        try:
+            ENV.write_text(text, encoding="utf-8")
+        except OSError:
+            self.notice("Подключение установлено, но не удалось записать .env.")
+
+    def connect(self, *values):
+        self.db = storage.Database(storage.settings(*values))
+        self.db.check()
+        self.remember(values)
+        self.login()
 
     def dialog(self, heading, specs, save, after):
         win = ct.CTkToplevel(self)
