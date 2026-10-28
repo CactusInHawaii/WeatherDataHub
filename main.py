@@ -264,6 +264,79 @@ class App(ct.CTk):
         self.body.update_idletasks()
         self.body.tkraise()
 
+    def select(self, index):
+        # Номер строки совпадает с позицией записи в self.rows.
+        for i in (self.selected, index):
+            if i is not None:
+                color = "#C4E7E6" if i == index else "white"
+                for cell in self.table.grid_slaves(row=i+1):
+                    cell.configure(fg_color=color)
+        self.selected = index
+
+    def show_rows(self, data):
+        for i, row in enumerate(data):
+            for col, value in enumerate(row):
+                cell = ct.CTkButton(self.table, text=str(value), width=1,
+                    fg_color="white", hover_color="#E2EFF0", text_color=NAVY,
+                    corner_radius=0, command=lambda n=i: self.select(n))
+                cell.grid(row=i+1, column=col, sticky="ew")
+
+    def choose(self, city):
+        self.city = city
+        self.refresh()
+
+    def change_period(self, value):
+        self.period = ((["30 дней"] + MONTHS).index(self.month.get()), self.year.get())
+        self.refresh()
+
+    def refresh(self):
+        self.rows = []
+        self.selected = None
+        for cell in self.table.winfo_children():
+            if isinstance(cell, ct.CTkButton):
+                cell.destroy()
+        if self.tab != "Погода":
+            self.status.configure(text="Данные недоступны")
+        else:
+            self.canvas.delete("all")
+        self.guard(self.load)
+
+    # Загружаем данные текущей вкладки. Журнал и график используют одни строки.
+    def load(self):
+        if self.tab == "Пользователи":
+            self.rows = self.db.users(self.session[0])
+            data = [(r["login"], r["role"], "Активна" if r["active"]
+                     else "Заблокирована") for r in self.rows]
+        elif self.tab == "Города":
+            self.rows = self.db.cities()
+            data = [(c["name"],) for c in self.rows]
+        else:
+            self.load_weather()
+            data = [(r["observed_at"].strftime(storage.DATE_FORMAT), r["temperature"],
+                     r["humidity"], r["pressure"], r["wind_speed"],
+                     r["wind_direction"]) for r in self.rows]
+            self.chart()
+        self.show_rows(data)
+        if self.tab != "Погода":
+            self.status.configure(text=f"Записей: {len(data)}")
+
+    def load_weather(self):
+        cities = self.db.cities()
+        self.cities = {c["name"]: c["id"] for c in cities}
+        if self.city not in self.cities:
+            self.city = next(iter(self.cities), "")
+        if not self.period:
+            today = self.db.current_date()
+            self.period = (0, today[6:10])
+        month, year = self.period
+        self.selector.configure(values=list(self.cities) or ["Нет городов"])
+        self.selector.set(self.city or "Нет городов")
+        self.month.set((["30 дней"] + MONTHS)[month])
+        self.year.configure(values=self.db.years(), state="normal" if month else "disabled")
+        self.year.set(year)
+        if self.city:
+            self.rows = self.db.weather(self.cities[self.city], month, year)
+
     def dialog(self, heading, specs, save, after):
         win = ct.CTkToplevel(self)
         win.title(heading)
