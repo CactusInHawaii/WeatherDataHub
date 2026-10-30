@@ -337,6 +337,50 @@ class App(ct.CTk):
         if self.city:
             self.rows = self.db.weather(self.cities[self.city], month, year)
 
+    def chart(self, event=None):
+        if self.tab != "Погода":
+            return
+        c = self.canvas
+        c.delete("all")
+        if not self.rows:
+            text = "Нет наблюдений за выбранный период" if self.city else "Сначала добавьте город"
+            c.create_text(c.winfo_width() / 2, 68, text=text, fill=NAVY, font=("Segoe UI", 12))
+            return
+        w = max(100, c.winfo_width() - 55)
+        # Для графика объединяем измерения за один день. Журнал не меняем.
+        groups = {}
+        for row in self.rows:
+            day = row["observed_at"].date()
+            groups.setdefault(day, []).append(float(row["temperature"]))
+        days = sorted(groups)
+        # Убираем погрешность float перед округлением границ.
+        temps = [round(sum(groups[day]) / len(groups[day]), 10) for day in days]
+        low = int(min(temps) // 1)
+        high = -int(-max(temps) // 1)
+
+        def position(temp):
+            return 120 if high == low else 120 - (temp - low) * 104 / (high - low)
+
+        def label(x, y, text, anchor="w"):
+            c.create_text(x, y, text=text, fill=NAVY, anchor=anchor,
+                          font=("Segoe UI", 10))
+        # Одна и та же шкала для отметок и точек графика.
+        for tick in sorted({high, (high + low) // 2, low}, reverse=True):
+            y = position(tick)
+            c.create_line(65, y, w, y, fill="#DCE6EB")
+            label(57, y, str(tick), "e")
+        # Каждому дню с измерениями выделяем одинаковую ширину.
+        step_x = (w - 65) / len(days)
+        last = None
+        for i, day in enumerate(days):
+            x = 65 + (i + 0.5) * step_x
+            y = position(temps[i])
+            if last:
+                c.create_line(*last, x, y, fill=BLUE, width=2)
+            c.create_oval(x-3, y-3, x+3, y+3, fill=BLUE, outline="")
+            label(x, 141, day.strftime("%d"), "center")
+            last = (x, y)
+
     def dialog(self, heading, specs, save, after):
         win = ct.CTkToplevel(self)
         win.title(heading)
