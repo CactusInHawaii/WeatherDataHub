@@ -381,6 +381,12 @@ class App(ct.CTk):
             label(x, 141, day.strftime("%d"), "center")
             last = (x, y)
 
+    def delete_selected(self):
+        if self.selected is None:
+            return self.notice("Выберите строку в таблице.")
+        self.db.delete_record(self.session[0], self.tab, self.rows[self.selected])
+        self.refresh()
+
     def dialog(self, heading, specs, save, after):
         win = ct.CTkToplevel(self)
         win.title(heading)
@@ -404,3 +410,32 @@ class App(ct.CTk):
         if inputs:
             win.bind("<Return>", lambda e: run())
             inputs[0].focus_set()
+
+    # Одна форма обслуживает и новую запись, и изменение выбранной.
+    def edit(self, editing):
+        if editing and self.selected is None:
+            return self.notice("Выберите строку в таблице.")
+        r = self.rows[self.selected] if editing else {}
+        actor, key = self.session[0], r.get("id")
+        after = self.refresh
+        if self.tab == "Города":
+            specs = [("Название города", r.get("name", ""))]
+            def save(name):
+                self.db.save_city(actor, key, name)
+                self.city = name.strip()
+        else:
+            if not getattr(self, "cities", {}) or self.city not in self.cities:
+                return self.notice("Сначала добавьте город.")
+            specs = [("Город", self.city, self.cities),
+                     ("Дата (ДД.ММ.ГГГГ ЧЧ:ММ)",
+                      r["observed_at"].strftime(storage.DATE_FORMAT) if r else self.db.current_date()),
+                     ("Температура, °C", r.get("temperature", "")),
+                     ("Влажность, %", r.get("humidity", "")),
+                     ("Давление, мм рт. ст.", r.get("pressure", "")),
+                     ("Скорость ветра, м/с", r.get("wind_speed", "")),
+                     ("Направление", r.get("wind_direction", "С"), storage.DIRECTIONS)]
+            def save(city, *values):
+                self.db.save_observation(actor, key, (self.cities[city], *values))
+                self.city = city
+        self.dialog(("Изменить" if editing else "Добавить") + " · " + self.tab,
+                    specs, save, after)
