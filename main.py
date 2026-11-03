@@ -423,6 +423,19 @@ class App(ct.CTk):
             def save(name):
                 self.db.save_city(actor, key, name)
                 self.city = name.strip()
+        elif self.tab == "Пользователи":
+            specs = [("Логин", r.get("login", "")),
+                     ("Новый пароль" if key else "Пароль", ""),
+                     ("Роль", r.get("role", storage.ROLES[0]), storage.ROLES)]
+            # Новая запись сразу активна. Статус меняют при редактировании.
+            if editing:
+                status = "Активна" if r["active"] else "Заблокирована"
+                specs.append(("Статус", status, ["Активна", "Заблокирована"]))
+            def save(name, password, role, status="Активна"):
+                self.db.save_user(actor, key, name, password, role,
+                                  status == "Активна")
+            if actor == key:
+                after = self.login
         else:
             if not getattr(self, "cities", {}) or self.city not in self.cities:
                 return self.notice("Сначала добавьте город.")
@@ -439,3 +452,8 @@ class App(ct.CTk):
                 self.city = city
         self.dialog(("Изменить" if editing else "Добавить") + " · " + self.tab,
                     specs, save, after)
+
+
+# Точка запуска. mainloop ждёт действий пользователя.
+if __name__ == "__main__":
+    App().mainloop()
