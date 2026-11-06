@@ -44,7 +44,7 @@ def observation_values(city, date, temperature, humidity, pressure, speed, direc
         (speed, "Скорость ветра", 0, 150),
     ):
         try:
-            text = raw.strip()
+            text = raw.strip().replace(",", ".")
             number = float(text)
             if not low <= number <= high or len(text.partition(".")[2]) > 2 or "e" in text.lower() or "_" in text:
                 raise ValueError
