@@ -359,7 +359,8 @@ class App(ct.CTk):
         high = -int(-max(temps) // 1)
 
         def position(temp):
-            return 120 if high == low else 120 - (temp - low) * 104 / (high - low)
+            # Если все значения равны одному целому, линия идёт по центру.
+            return 68 if high == low else 120 - (temp - low) * 104 / (high - low)
 
         def label(x, y, text, anchor="w"):
             c.create_text(x, y, text=text, fill=NAVY, anchor=anchor,
