@@ -451,6 +451,9 @@ class App(ct.CTk):
             def save(city, *values):
                 self.db.save_observation(actor, key, (self.cities[city], *values))
                 self.city = city
+                # После сохранения показываем месяц введённой записи.
+                date = values[0].strip()
+                self.period = (int(date[3:5]), date[6:10])
         self.dialog(("Изменить" if editing else "Добавить") + " · " + self.tab,
                     specs, save, after)
 
